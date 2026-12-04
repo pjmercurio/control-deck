@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>ControlDeck taps an app's audio so it can play it through the output you chose for that app.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>ControlDeck reads the input you choose for a mic feed and plays it into a virtual device.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>ControlDeck lists your Bluetooth devices, shows their battery levels, and connects or disconnects them.</string>
+</dict>
+</plist>
