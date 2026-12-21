@@ -14,9 +14,8 @@ struct ControlPanelView: View {
     /// The metal theme always uses console faders; otherwise the user's layout/style.
     private var effectiveLayout: PanelLayout { skeuo && layout == .vertical ? .faders : layout }
     private var effectiveFaderStyle: FaderStyle { skeuo ? .console : faderStyle }
-    @AppStorage("menuBarIcon") private var icon: MenuBarIcon = .capsules
+    @AppStorage("menuBarIcon") private var icon: MenuBarIcon = .faders
     @AppStorage("faderStyle") private var faderStyle: FaderStyle = .console
-    @AppStorage("menuBarIconSize") private var iconSize: Double = 18
     @AppStorage("showBatteryItem") private var showBatteryItem = true
     @AppStorage("batteryShowsPercent") private var batteryShowsPercent = true
     @AppStorage("batteryIconStyle") private var batteryStyle: BatteryIconStyle = .glass
@@ -27,6 +26,7 @@ struct ControlPanelView: View {
     @StateObject private var live = PanelLiveModels()
     private var battery: BatteryMonitor { live.battery }
     private var cpu: CPUMonitor { live.cpu }
+    private var memory: MemoryMonitor { live.memory }
     private var micMeter: InputLevelMeter { live.micMeter }
     private var deviceMeter: DeviceLevelMeter { live.deviceMeter }
     private var temps: TempMonitor { TempMonitor.shared }
@@ -56,6 +56,13 @@ struct ControlPanelView: View {
 
     private func isCollapsed(_ id: String) -> Bool { CollapsedSections.contains(collapsedRaw, id) }
 
+    @AppStorage(DetachableSection.key) private var detachedRaw = ""
+    private func isDetached(_ section: DetachableSection) -> Bool { DetachableSection.contains(detachedRaw, section) }
+
+    static let panelWidth: CGFloat = 320
+    /// Width of the section column inside the panel's 14 pt margins.
+    static let contentWidth: CGFloat = panelWidth - 28
+
     /// Tallest the scrolling part may get: the screen's usable height minus room for the footer.
     private var maxScrollHeight: CGFloat {
         ((NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.height ?? 900) - 70
@@ -80,7 +87,7 @@ struct ControlPanelView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
         }
-        .frame(width: 320)
+        .frame(width: Self.panelWidth)
         .background { PanelBackground() }
         .environment(\.panelSkin, theme.skin)
         // Textured themes fix the scheme for contrast: light on aluminium, dark on walnut.
@@ -109,6 +116,7 @@ struct ControlPanelView: View {
             audio.refreshOtherVolumes(routedOutputs.map(\.id))
             if let window = note.object as? NSWindow, PanelCoordinator.isMenuBarPanel(window) {
                 cpu.isVisible = true
+                memory.isVisible = true
                 temps.isVisible = true
                 micMeter.isActive = liveMicLevel && layout != .horizontal
                 updateDeviceMeters()
@@ -118,6 +126,7 @@ struct ControlPanelView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
             if let window = note.object as? NSWindow, PanelCoordinator.isMenuBarPanel(window) {
                 cpu.isVisible = false
+                memory.isVisible = false
                 temps.isVisible = false
                 micMeter.isActive = false
                 deviceMeter.setActive([])
@@ -126,11 +135,23 @@ struct ControlPanelView: View {
     }
 
     private var sections: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 11) {
             if layout != .horizontal {
                 verticalSliders
                 GrooveDivider()
                 routingSection
+                GrooveDivider()
+                quickNoteSection
+                if !isDetached(.quickRecord) {
+                    GrooveDivider()
+                    quickRecordSection
+                }
+                GrooveDivider()
+                quickTimerSection
+                if !isDetached(.sports) {
+                    GrooveDivider()
+                    sportsSection
+                }
                 GrooveDivider()
                 bluetoothSection
                 GrooveDivider()
@@ -142,12 +163,34 @@ struct ControlPanelView: View {
                 }
                 GrooveDivider()
                 cpuSection
-                if temps.isAvailable {
+                GrooveDivider()
+                memorySection
+                if temps.isAvailable && !isDetached(.temps) {
                     GrooveDivider()
                     tempsSection
                 }
+                if !isDetached(.drumSet) {
+                    GrooveDivider()
+                    drumSetSection
+                }
+                if !isDetached(.piano) {
+                    GrooveDivider()
+                    pianoSection
+                }
             } else {
                 soundSection
+                GrooveDivider()
+                quickNoteSection
+                if !isDetached(.quickRecord) {
+                    GrooveDivider()
+                    quickRecordSection
+                }
+                GrooveDivider()
+                quickTimerSection
+                if !isDetached(.sports) {
+                    GrooveDivider()
+                    sportsSection
+                }
                 GrooveDivider()
                 bluetoothSection
                 GrooveDivider()
@@ -158,13 +201,28 @@ struct ControlPanelView: View {
                 }
                 GrooveDivider()
                 cpuSection
-                if temps.isAvailable {
+                GrooveDivider()
+                memorySection
+                if temps.isAvailable && !isDetached(.temps) {
                     GrooveDivider()
                     tempsSection
                 }
+                if !isDetached(.drumSet) {
+                    GrooveDivider()
+                    drumSetSection
+                }
+                if !isDetached(.piano) {
+                    GrooveDivider()
+                    pianoSection
+                }
             }
-            BatterySectionHost(monitor: battery, inMenuBar: $showBatteryItem)
+            if !isDetached(.battery) {
+                BatterySectionHost(monitor: battery, inMenuBar: $showBatteryItem)
+            }
         }
+        // A fixed width, so the scroll view doesn't re-centre the column whenever a section
+        // grows wider or narrower as it expands (which nudged every header sideways).
+        .frame(width: Self.contentWidth, alignment: .leading)
         .padding(14)
     }
 
@@ -228,6 +286,7 @@ struct ControlPanelView: View {
                 .buttonStyle(.plain)
                 .help("Open Bluetooth settings")
             }
+            .frame(height: SectionHeader.height)
 
             if isCollapsed("bluetooth") {
                 EmptyView()
@@ -290,6 +349,7 @@ struct ControlPanelView: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(title: "Temps", collapseID: "temps", icon: .symbol("thermometer.medium"),
                           collapsedAccessory: AnyView(CPUTempBadge(temps: temps)))
+                .detachable(.temps)
             if !isCollapsed("temps") {
                 TempsSectionContent(temps: temps)
             }
@@ -314,6 +374,24 @@ struct ControlPanelView: View {
         }
     }
 
+    // MARK: Memory
+
+    private var memorySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Memory", help: "Open Activity Monitor", collapseID: "memory", icon: .symbol("memorychip"),
+                          collapsedAccessory: AnyView(MemoryGaugeBadge(memory: memory))) {
+                NSApp.keyWindow?.close()
+                if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor") {
+                    NSWorkspace.shared.openApplication(at: url, configuration: .init())
+                }
+            }
+            if !isCollapsed("memory") {
+                MemorySectionContent(memory: memory)
+                    .onDisappear { memory.wantsProcesses = false }
+            }
+        }
+    }
+
     private func bluetoothRow(_ device: BTDevice) -> some View {
         BluetoothRow(device: device, busy: bluetooth.busy.contains(device.id)) {
             bluetooth.toggleConnection(device)
@@ -321,6 +399,71 @@ struct ControlPanelView: View {
     }
 
     /// Custom per-app routes ("app icon → output" / "app icon ← input"). The gear opens the routing window.
+    // MARK: Quick Note
+
+    private var quickNoteSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Quick Note", collapseID: "quickNote", icon: .symbol("note.text"))
+            if !isCollapsed("quickNote") { QuickNoteContent() }
+        }
+    }
+
+    // MARK: Drum Set
+
+    private var drumSetSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Drum Set", collapseID: "drumSet", icon: .drum)
+                .detachable(.drumSet)
+            if !isCollapsed("drumSet") { DrumSetContent() }
+        }
+    }
+
+    // MARK: Piano
+
+    private var pianoSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Piano", collapseID: "piano", icon: .symbol("pianokeys"))
+                .detachable(.piano)
+            if !isCollapsed("piano") { PianoContent() }
+        }
+    }
+
+    // MARK: Sports
+
+    private var sportsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Sports", help: "Choose leagues", collapseID: "sports",
+                          icon: .symbol("sportscourt"),
+                          collapsedAccessory: AnyView(SportsBadge(scores: SportsScores.shared)),
+                          menu: AnyView(SportsLeagueMenu()))
+                .detachable(.sports)
+            if !isCollapsed("sports") { SportsContent(scores: SportsScores.shared) }
+        }
+    }
+
+    // MARK: Quick Timer
+
+    private var quickTimerSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Quick Timer", collapseID: "quickTimer", icon: .symbol("timer"),
+                          collapsedAccessory: AnyView(QuickTimerBadge(timers: QuickTimers.shared)))
+            if !isCollapsed("quickTimer") { QuickTimerContent(timers: QuickTimers.shared) }
+        }
+    }
+
+    private var quickRecordSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader(title: "Quick Record", collapseID: "quickRecord", icon: .symbol("mic"),
+                          collapsedAccessory: AnyView(QuickRecordBadge(recorder: QuickRecorder.shared)))
+                .detachable(.quickRecord)
+            if !isCollapsed("quickRecord") {
+                QuickRecordContent(recorder: QuickRecorder.shared,
+                                   faderStyle: effectiveLayout == .faders ? effectiveFaderStyle : nil,
+                                   tint: channelTint(1) ?? (effectiveLayout == .faders ? .accentColor : .primary))
+            }
+        }
+    }
+
     private var routingSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             SectionHeader(title: "Advanced Audio Routing", help: "Open the audio routing window", collapseID: "routing",
@@ -635,52 +778,7 @@ struct ControlPanelView: View {
 
     private var footer: some View {
         HStack {
-            Menu {
-                Picker("Theme", selection: $theme) {
-                    ForEach(PanelTheme.allCases) { Text($0.title).tag($0) }
-                }
-                Picker("Layout", selection: $layout) {
-                    ForEach(PanelLayout.allCases) { Text($0.title).tag($0) }
-                }
-                if layout == .faders {
-                    Picker("Fader Style", selection: $faderStyle) {
-                        ForEach(FaderStyle.allCases) { Text($0.title).tag($0) }
-                    }
-                }
-                Toggle("Colorful Faders", isOn: $colorfulFaders)
-                Toggle("Volume Change Sound", isOn: $volumeChangeSound)
-                    .help("Plays a pop when the volume changes, only while macOS's own volume feedback is off.")
-                Toggle("Live Mic Level", isOn: $liveMicLevel)
-                    .help("Shows the input level on the Mic fader while the panel is open (macOS shows the mic-in-use dot).")
-                Divider()
-                Toggle("Battery in Menu Bar", isOn: $showBatteryItem)
-                Toggle("Battery Percentage", isOn: $batteryShowsPercent)
-                    .disabled(!showBatteryItem)
-                Picker("Battery Style", selection: $batteryStyle) {
-                    ForEach(BatteryIconStyle.allCases) { style in
-                        Text(style.title).tag(style)
-                    }
-                }
-                .disabled(!showBatteryItem)
-                Divider()
-                Picker("Icon Size", selection: $iconSize) {
-                    Text("Standard (18 pt)").tag(18.0)
-                    Text("Large (20 pt)").tag(20.0)
-                    Text("Larger (22 pt)").tag(22.0)
-                    Text("Max (24 pt)").tag(24.0)
-                }
-                Picker("Menu Bar Icon", selection: $icon) {
-                    ForEach(MenuBarIcon.allCases) { option in
-                        Label { Text(option.title) } icon: { Image(nsImage: option.image) }.tag(option)
-                    }
-                }
-            } label: {
-                Image(systemName: "paintbrush")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Layout & icon")
+            PanelSettingsMenu()
 
             Toggle("Open at Login", isOn: $launchAtLogin)
                 .toggleStyle(.checkbox)
@@ -699,6 +797,58 @@ struct ControlPanelView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+/// The paintbrush menu in the footer. Its own view with its own settings, so the panel's frequent
+/// redraws (meters, gauges, layout passes) don't rebuild the open menu, which made it close under
+/// the pointer.
+private struct PanelSettingsMenu: View {
+    @AppStorage("panelLayout") private var layout: PanelLayout = .vertical
+    @AppStorage("panelTheme") private var theme: PanelTheme = .standard
+    @AppStorage("menuBarIcon") private var icon: MenuBarIcon = .faders
+    @AppStorage("faderStyle") private var faderStyle: FaderStyle = .console
+    @AppStorage("liveMicLevel") private var liveMicLevel = true
+    @AppStorage("volumeChangeSound") private var volumeChangeSound = true
+    @AppStorage("colorfulFaders") private var colorfulFaders = true
+
+    var body: some View {
+    Menu {
+        Picker("Theme", selection: $theme) {
+            ForEach(PanelTheme.allCases) { Text($0.title).tag($0) }
+        }
+        // Vertical Bars is the bars layout; each other choice is the faders layout in that style.
+        Picker("Fader Style", selection: Binding<FaderStyle?>(
+            get: { layout == .faders ? faderStyle : nil },
+            set: { choice in
+                if let choice {
+                    faderStyle = choice
+                    layout = .faders
+                } else {
+                    layout = .vertical
+                }
+            })) {
+            Text("Vertical Bars").tag(FaderStyle?.none)
+            ForEach(FaderStyle.allCases) { Text($0.title).tag(FaderStyle?.some($0)) }
+        }
+        Toggle("Colorful Faders", isOn: $colorfulFaders)
+        Toggle("Volume Change Sound", isOn: $volumeChangeSound)
+            .help("Plays a pop when the volume changes, only while macOS's own volume feedback is off.")
+        Toggle("Live Mic Level", isOn: $liveMicLevel)
+            .help("Shows the input level on the Mic fader while the panel is open (macOS shows the mic-in-use dot).")
+        Divider()
+        Picker("Menu Bar Icon", selection: $icon) {
+            ForEach(MenuBarIcon.allCases) { option in
+                Label { Text(option.title) } icon: { Image(nsImage: option.image) }.tag(option)
+            }
+        }
+    } label: {
+        Image(systemName: "paintbrush")
+    }
+    .menuStyle(.borderlessButton)
+    .menuIndicator(.hidden)
+    .fixedSize()
+    .help("Layout & icon")
     }
 }
 
@@ -878,6 +1028,8 @@ private struct SectionHeader: View {
     /// Shown left of the gear, only while the section is collapsed.
     var collapsedAccessory: AnyView?
     let action: (() -> Void)?
+    /// Gear opens this menu instead of running an action.
+    var menu: AnyView?
     @AppStorage("collapsedSections") private var collapsedRaw = ""
 
     /// No gear button.
@@ -898,6 +1050,18 @@ private struct SectionHeader: View {
         self.icon = icon
         self.collapsedAccessory = collapsedAccessory
         self.action = action
+    }
+
+    /// Gear opens a menu of the section's own settings.
+    init(title: String, help: String, collapseID: String? = nil, icon: SectionIcon? = nil,
+         collapsedAccessory: AnyView? = nil, menu: AnyView) {
+        self.title = title
+        self.help = help
+        self.collapseID = collapseID
+        self.icon = icon
+        self.collapsedAccessory = collapsedAccessory
+        self.action = nil
+        self.menu = menu
     }
 
     /// Gear opens a System Settings pane.
@@ -922,9 +1086,13 @@ private struct SectionHeader: View {
                 }
             }
             Spacer()
-            if isCollapsed, let collapsedAccessory {
+            // Hidden rather than removed while expanded, so nothing in the row shifts.
+            if let collapsedAccessory {
                 collapsedAccessory
-                    .transition(.opacity)
+                    .opacity(isCollapsed ? 1 : 0)
+                    .allowsHitTesting(isCollapsed)
+                    .accessibilityHidden(!isCollapsed)
+                    .animation(.easeInOut(duration: 0.15), value: isCollapsed)
             }
             if let action {
                 Button(action: action) {
@@ -932,9 +1100,23 @@ private struct SectionHeader: View {
                 }
                 .buttonStyle(.plain)
                 .help(help)
+            } else if let menu {
+                Menu { menu } label: {
+                    Image(systemName: "gearshape").foregroundStyle(.secondary)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(help)
             }
         }
+        // Every header is one fixed height. Taller badges (gauges, thermometer, Display's toggle)
+        // overhang into the gap around it instead of making their row taller than the rest.
+        .frame(height: Self.height)
     }
+
+    static let height: CGFloat = 20
 }
 
 private struct SliderRow: View {
@@ -1137,6 +1319,7 @@ private struct ContentHeightKey: PreferenceKey {
 enum SectionIcon {
     case symbol(String)
     case bluetooth      // SF Symbols has no Bluetooth logo, so it's drawn
+    case drum           // nor a drum
 }
 
 /// Leading icon for section titles, in a fixed-width slot so titles line up.
@@ -1153,10 +1336,34 @@ struct SectionIconView: View {
                 BluetoothGlyph()
                     .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                     .frame(width: 8, height: 13)
+            case .drum:
+                DrumGlyph()
+                    .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                    .frame(width: 14, height: 13)
             }
         }
         .foregroundStyle(.secondary)
         .frame(width: 18)
+    }
+}
+
+/// A snare drum with two crossed sticks resting on it.
+struct DrumGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * rect.width, y: rect.minY + y * rect.height)
+        }
+        var path = Path()
+        // Head, shell and rounded bottom.
+        path.addEllipse(in: CGRect(origin: p(0.04, 0.36), size: CGSize(width: rect.width * 0.92, height: rect.height * 0.24)))
+        path.move(to: p(0.04, 0.48))
+        path.addLine(to: p(0.04, 0.84))
+        path.addQuadCurve(to: p(0.96, 0.84), control: p(0.5, 1.08))
+        path.addLine(to: p(0.96, 0.48))
+        // Sticks crossing above the head.
+        path.move(to: p(0.16, 0.02)); path.addLine(to: p(0.62, 0.44))
+        path.move(to: p(0.84, 0.02)); path.addLine(to: p(0.38, 0.44))
+        return path
     }
 }
 
@@ -1475,6 +1682,7 @@ private struct DeviceLevelControl: View {
 final class PanelLiveModels: ObservableObject {
     let battery = BatteryMonitor()
     let cpu = CPUMonitor()
+    let memory = MemoryMonitor()
     let micMeter = InputLevelMeter()
     let deviceMeter = DeviceLevelMeter()
 }
@@ -1487,7 +1695,106 @@ private struct BatterySectionHost: View {
     var body: some View {
         if let info = monitor.info {
             GrooveDivider()
-            BatterySection(info: info, collapseID: "battery", inMenuBar: inMenuBar)
+            BatterySection(info: info, collapseID: "battery", inMenuBar: inMenuBar, detachable: true)
         }
+    }
+}
+
+// MARK: - Sections moved to the menu bar
+
+/// The window of a section's own menu bar item: the section as it is in the panel (always
+/// expanded), in the panel's theme, with a button to move it back into the panel.
+struct DetachedSectionWindow: View {
+    let section: DetachableSection
+    @AppStorage("panelLayout") private var layout: PanelLayout = .vertical
+    @AppStorage("panelTheme") private var theme: PanelTheme = .standard
+    @AppStorage("faderStyle") private var faderStyle: FaderStyle = .console
+    @AppStorage("colorfulFaders") private var colorfulFaders = true
+    @Environment(\.colorScheme) private var systemScheme
+    @StateObject private var battery = DetachedBattery()
+
+    private var skeuo: Bool { theme != .standard }
+    private var effectiveLayout: PanelLayout { skeuo && layout == .vertical ? .faders : layout }
+    private var effectiveFaderStyle: FaderStyle { skeuo ? .console : faderStyle }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                content
+            }
+            .frame(width: ControlPanelView.contentWidth, alignment: .leading)
+            .padding(14)
+
+            GrooveDivider()
+            HStack {
+                Button {
+                    section.setDetached(false)
+                } label: {
+                    Label("Move to Panel", systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help("Put \(section.title) back in the main panel")
+                Spacer()
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+        .frame(width: ControlPanelView.panelWidth)
+        .background { PanelBackground() }
+        .environment(\.panelSkin, theme.skin)
+        .environment(\.colorScheme, theme.skin.colorScheme ?? systemScheme)
+        .contextMenu {
+            Button("Move to Panel") { section.setDetached(false) }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch section {
+        case .battery:
+            if let info = battery.monitor.info {
+                BatterySectionLive(monitor: battery.monitor, fallback: info)
+            } else {
+                SectionHeader(title: "Battery", icon: .symbol("battery.100percent"))
+                Text("No battery found.").font(.caption).foregroundStyle(.secondary)
+            }
+        case .drumSet:
+            SectionHeader(title: "Drum Set", icon: .drum)
+            DrumSetContent()
+        case .piano:
+            SectionHeader(title: "Piano", icon: .symbol("pianokeys"))
+            PianoContent()
+        case .sports:
+            SectionHeader(title: "Sports", help: "Choose leagues", icon: .symbol("sportscourt"),
+                          menu: AnyView(SportsLeagueMenu()))
+            SportsContent(scores: SportsScores.shared)
+        case .quickRecord:
+            SectionHeader(title: "Quick Record", icon: .symbol("mic"))
+            QuickRecordContent(recorder: QuickRecorder.shared,
+                               faderStyle: effectiveLayout == .faders ? effectiveFaderStyle : nil,
+                               tint: colorfulFaders ? ControlPanelView.faderPalette[1]
+                                    : (effectiveLayout == .faders ? .accentColor : .primary))
+        case .temps:
+            SectionHeader(title: "Temps", icon: .symbol("thermometer.medium"))
+            TempsSectionContent(temps: TempMonitor.shared)
+                .onAppear { TempMonitor.shared.isVisible = true }
+        }
+    }
+}
+
+/// Holds a battery monitor for the detached Battery window (the panel's own lives in the panel).
+private final class DetachedBattery: ObservableObject {
+    let monitor = BatteryMonitor()
+}
+
+/// Observes the monitor so the detached Battery section updates as the battery does.
+private struct BatterySectionLive: View {
+    @ObservedObject var monitor: BatteryMonitor
+    let fallback: BatteryInfo
+
+    var body: some View {
+        BatterySection(info: monitor.info ?? fallback)
     }
 }

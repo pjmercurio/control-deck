@@ -4,6 +4,7 @@ import IOKit
 /// System temperatures via the private IOHIDEventSystemClient API (same source as Stats / iStat):
 /// thermal sensors are HID services with PrimaryUsagePage 0xFF00, PrimaryUsage 5, read as
 /// temperature events (type 15). Sensor names differ per chip, so they're grouped into categories.
+/// Fans, and sensors HID doesn't list (GPU on M5, Wi-Fi), come from the SMC.
 final class TempMonitor: ObservableObject {
     struct Reading: Identifiable, Equatable {
         let id: String        // category
@@ -11,16 +12,30 @@ final class TempMonitor: ObservableObject {
         let celsius: Double
     }
 
+    struct Fan: Identifiable, Equatable {
+        let id: Int
+        let rpm: Double
+        let minRPM: Double
+        let maxRPM: Double
+
+        /// 0 when stopped, otherwise 0…1 between the fan's minimum and maximum speed.
+        var load: Double {
+            guard rpm >= 1, maxRPM > minRPM else { return 0 }
+            return max(0, min(1, (rpm - minRPM) / (maxRPM - minRPM)))
+        }
+    }
+
     static let shared = TempMonitor()
 
     @Published private(set) var readings: [Reading] = []
+    @Published private(set) var fans: [Fan] = []
     var cpu: Reading? { readings.first { $0.id == "cpu" } }
     var isAvailable: Bool { client != nil }
 
     /// Panel open.
     var isVisible = false { didSet { updatePolling() } }
     /// CPU thermometer shown in the menu bar (UserDefaults "cpuTempInMenuBar").
-    private(set) var showsInMenuBar = UserDefaults.standard.bool(forKey: "cpuTempInMenuBar")
+    private(set) var showsInMenuBar = UserDefaults.standard.bool(forKey: "cpuTempInMenuBar") || DetachableSection.temps.isDetached
     private var defaultsObserver: NSObjectProtocol?
 
     private func updatePolling() {
@@ -71,7 +86,8 @@ final class TempMonitor: ObservableObject {
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
                                                                   object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
-            let on = UserDefaults.standard.bool(forKey: "cpuTempInMenuBar")
+            // Also polls while Temps has its own menu bar item, which shows the CPU temperature.
+            let on = UserDefaults.standard.bool(forKey: "cpuTempInMenuBar") || DetachableSection.temps.isDetached
             if on != self.showsInMenuBar {
                 self.showsInMenuBar = on
                 self.updatePolling()
@@ -108,8 +124,43 @@ final class TempMonitor: ObservableObject {
             if value > 5 && value < 130 { byName[service.name] = value }
         }
 
-        let new = Self.categorize(byName)
+        var new = Self.categorize(byName)
+        if isVisible { addSMCReadings(to: &new) }
         if new != readings { readings = new }
+    }
+
+    // MARK: SMC
+
+    /// GPU sensor keys ("Tg…" floats), found once by listing every SMC key.
+    private lazy var smcGPUKeys: [String] = SMC.shared.allKeys().filter {
+        $0.hasPrefix("Tg") && (SMC.shared.number($0).map { $0 > 5 && $0 < 130 } ?? false)
+    }
+    private lazy var fanCount = Int(SMC.shared.number("FNum") ?? 0)
+
+    /// Fans, Wi-Fi temperature, and the GPU temperature when HID didn't provide one. Only while the panel is open.
+    private func addSMCReadings(to readings: inout [Reading]) {
+        guard SMC.shared.isAvailable else { return }
+
+        if !readings.contains(where: { $0.id == "gpu" }),
+           let gpu = smcGPUKeys.compactMap({ SMC.shared.number($0) }).filter({ $0 > 5 && $0 < 130 }).max() {
+            let index = readings.firstIndex { $0.id == "cpu" }.map { $0 + 1 } ?? 0
+            readings.insert(Reading(id: "gpu", label: "GPU", celsius: gpu), at: index)
+        }
+
+        // Wi-Fi module ("TW0P"); goes before Battery so the battery stays last.
+        if !readings.contains(where: { $0.id == "wifi" }),
+           let wifi = SMC.shared.number("TW0P"), wifi > 5, wifi < 130 {
+            let index = readings.firstIndex { $0.id == "battery" } ?? readings.endIndex
+            readings.insert(Reading(id: "wifi", label: "Wi-Fi", celsius: wifi), at: index)
+        }
+
+        let newFans: [Fan] = (0..<fanCount).compactMap { i in
+            guard let rpm = SMC.shared.number("F\(i)Ac") else { return nil }
+            return Fan(id: i, rpm: max(0, rpm),
+                       minRPM: SMC.shared.number("F\(i)Mn") ?? 0,
+                       maxRPM: SMC.shared.number("F\(i)Mx") ?? 0)
+        }
+        if newFans != fans { fans = newFans }
     }
 
     /// Sensor naming differs by chip (M1: "pACC MTR Temp Sensor2", "GPU MTR Temp Sensor1"…; later chips

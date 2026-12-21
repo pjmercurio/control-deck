@@ -1,7 +1,8 @@
 import CoreAudio
 
 enum ChannelKind {
-    case audio        // volume / mic / routed devices
+    case output       // volume / routed outputs
+    case input        // mic / routed inputs
     case brightness   // displays / keyboard
 }
 
@@ -45,6 +46,7 @@ enum ChannelLevels {
                                                                    : routeVolume)
         }
 
+        let outputCount = levels.count
         levels.append(input.volume)
 
         for device in routedInputs(input: input, mics: mics) {
@@ -57,7 +59,7 @@ enum ChannelLevels {
             levels.append(display.brightness)
         }
         if keyboard.isAvailable { levels.append(keyboard.brightness) }
-        kinds = levels.indices.map { $0 < audioCount ? .audio : .brightness }
+        kinds = levels.indices.map { $0 < outputCount ? .output : $0 < audioCount ? .input : .brightness }
         return Array(zip(levels, kinds)).map { (value: $0.0, kind: $0.1) }
     }
 }

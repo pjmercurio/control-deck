@@ -381,6 +381,14 @@ enum AudioDevices {
         return scope == kAudioObjectPropertyScopeInput ? device.inputStreams : device.outputStreams
     }
 
+    static func defaultOutputUID() -> String? {
+        var a = address(kAudioHardwarePropertyDefaultOutputDevice)
+        var id = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &a, 0, nil, &size, &id) == noErr else { return nil }
+        return string(id, kAudioDevicePropertyDeviceUID)
+    }
+
     static func defaultInputUID() -> String? {
         var a = address(kAudioHardwarePropertyDefaultInputDevice)
         var id = AudioDeviceID(kAudioObjectUnknown)

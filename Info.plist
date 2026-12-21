@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>NSAudioCaptureUsageDescription</key>
-	<string>ControlDeck taps an app's audio so it can play it through the output you chose for that app.</string>
+	<string>ControlDeck taps an app's audio to play it through the output you chose for that app, or to record it with Quick Record.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>ControlDeck reads the input you choose for a mic feed and plays it into a virtual device.</string>
+	<string>ControlDeck reads the input you choose for a mic feed or a Quick Record recording.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>ControlDeck lists your Bluetooth devices, shows their battery levels, and connects or disconnects them.</string>
 </dict>

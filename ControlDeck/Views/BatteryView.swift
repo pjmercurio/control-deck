@@ -6,8 +6,11 @@ struct BatterySection: View {
     var collapseID: String? = nil
     /// When set, the expanded view gets a "Show in Menu Bar" toggle (and battery icon size).
     var inMenuBar: Binding<Bool>? = nil
+    /// Right-clicking the header offers to move the section to its own menu bar item.
+    var detachable = false
     @AppStorage("collapsedSections") private var collapsedRaw = ""
     @AppStorage("batteryIconSize") private var batteryIconSize: Double = 18
+    @AppStorage("batteryIconStyle") private var batteryStyle: BatteryIconStyle = .glass
 
     private var level: BatteryLevel {
         BatteryLevel(percent: info.percent, charging: info.isCharging,
@@ -44,15 +47,31 @@ struct BatterySection: View {
                         }
                         .help(info.isCharging ? "\(info.percent)%, charging" : "\(info.percent)%")
                 }
-                Button {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension") {
-                        NSWorkspace.shared.open(url)
+                Menu {
+                    Picker("Battery Style", selection: $batteryStyle) {
+                        ForEach(BatteryIconStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    Button("View in System Settings…") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension") {
+                            NSWorkspace.shared.open(url)
+                        }
                     }
                 } label: {
                     Image(systemName: "gearshape").foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
-                .help("Open Battery settings")
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Battery settings")
+            }
+            .frame(height: 20)   // same as the panel's other section headers
+            .contentShape(Rectangle())
+            .contextMenu {
+                if detachable {
+                    Button("Move to Menu Bar") { DetachableSection.battery.setDetached(true) }
+                }
             }
 
             if !collapsed {

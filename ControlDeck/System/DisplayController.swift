@@ -9,9 +9,14 @@ struct DisplayInfo: Identifiable, Equatable {
     var controllable: Bool
     var note: String?
     var autoBrightness: Bool? = nil   // nil = not supported for this display
+    /// Brightness goes through DisplayServices, as for the built-in panel. True for the built-in
+    /// display and for Apple-protocol externals (LG UltraFine, Studio Display, Pro Display XDR),
+    /// which don't answer DDC.
+    var usesDisplayServices = false
 }
 
-/// Per-display brightness (DisplayServices for the built-in panel, DDC for externals)
+/// Per-display brightness (DisplayServices for the built-in panel and Apple-protocol externals
+/// such as the LG UltraFine, DDC for other externals)
 /// plus Dark Mode, Night Shift and True Tone.
 final class DisplayController: ObservableObject {
     @Published private(set) var displays: [DisplayInfo] = []
@@ -57,11 +62,11 @@ final class DisplayController: ObservableObject {
 
     private func pollBuiltIn() {
         let auto = AutoBrightness.isOn
-        for i in displays.indices where displays[i].isBuiltIn {
+        for i in displays.indices where displays[i].usesDisplayServices {
             if let b = BuiltInBrightness.get(displays[i].id), abs(b - displays[i].brightness) > 0.005 {
                 displays[i].brightness = b
             }
-            if displays[i].autoBrightness != auto { displays[i].autoBrightness = auto }
+            if displays[i].isBuiltIn, displays[i].autoBrightness != auto { displays[i].autoBrightness = auto }
         }
     }
 
@@ -84,7 +89,7 @@ final class DisplayController: ObservableObject {
         nightShiftOn = nightShift.isOn
         nightShiftStrength = nightShift.strength
         trueToneOn = trueTone.isOn
-        for i in displays.indices where displays[i].isBuiltIn {
+        for i in displays.indices where displays[i].usesDisplayServices {
             if let b = BuiltInBrightness.get(displays[i].id) { displays[i].brightness = b }
         }
         refreshExternalBrightness()
@@ -99,7 +104,13 @@ final class DisplayController: ObservableObject {
                 return DisplayInfo(id: id, name: screen.localizedName, isBuiltIn: true,
                                    brightness: b ?? 1, controllable: b != nil,
                                    note: b == nil ? "DisplayServices unavailable" : nil,
-                                   autoBrightness: AutoBrightness.isOn)
+                                   autoBrightness: AutoBrightness.isOn, usesDisplayServices: true)
+            }
+            // Apple-protocol monitors (LG UltraFine, Studio Display, Pro Display XDR) take
+            // brightness over USB through DisplayServices, like the built-in panel.
+            if let b = BuiltInBrightness.get(id) {
+                return DisplayInfo(id: id, name: screen.localizedName, isBuiltIn: false,
+                                   brightness: b, controllable: true, note: nil, usesDisplayServices: true)
             }
             return DisplayInfo(id: id, name: screen.localizedName, isBuiltIn: false,
                                brightness: 1, controllable: false, note: "Connecting over DDC…")
@@ -111,7 +122,7 @@ final class DisplayController: ObservableObject {
 
     /// Finds external AVService proxies that answer a DDC brightness read and pairs them with external displays.
     private func scanDDC() {
-        let externalIDs = displays.filter { !$0.isBuiltIn }.map(\.id)
+        let externalIDs = displays.filter { !$0.usesDisplayServices }.map(\.id)
         guard !externalIDs.isEmpty else { return }
         ddcQueue.async { [weak self] in
             var responding: [(DDCService, UInt16, UInt16)] = []
@@ -166,7 +177,7 @@ final class DisplayController: ObservableObject {
         let v = max(0, min(1, value))
         guard let display = displays.first(where: { $0.id == id }), display.controllable else { return }
         update(id) { $0.brightness = v }
-        if display.isBuiltIn {
+        if display.usesDisplayServices {
             BuiltInBrightness.set(id, v)
         } else {
             pendingDDC[id] = v
