@@ -63,7 +63,7 @@ Apple Silicon, macOS 14.2+. Unsandboxed and built on private frameworks, so it's
 </table>
 
 - **Sports** lists today's games for the leagues you pick (NFL, NBA, MLB, NHL, soccer, college and more). Click a game for details, or right-click it to show its score in the menu bar. It leaves the menu bar an hour after the game ends.
-- **Drum Set** and **Piano** play from the mouse or the keyboard, using the keys shown. With Logic Pro's sounds installed, they use its SoCal kit and Steinway, read from your own Logic install. Otherwise the drums use the recordings in this repo, and the piano uses the one built into macOS.
+- **Drum Set** and **Piano** play from the mouse or the keyboard, using the keys shown. Hold Shift on the piano for a sustain pedal. With Logic Pro's sounds installed, they use its SoCal kit and Steinway, read from your own Logic install. Otherwise the drums use the recordings in this repo, and the piano uses the one built into macOS.
 
 ## Make it yours
 

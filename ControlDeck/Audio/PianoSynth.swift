@@ -22,7 +22,19 @@ final class PianoSynth {
     private var isCapturing = false
     private var fadeTimers: [Int: Timer] = [:]
 
-    private static let voiceCount = 12
+    /// Enough for a few pedalled chords before the oldest note is cut.
+    private static let voiceCount = 24
+
+    /// The sustain pedal: while it's down, released notes keep ringing until it comes up.
+    var sustain = false {
+        didSet {
+            guard !sustain, oldValue else { return }
+            for note in sustained { release(note) }
+            sustained = []
+        }
+    }
+    /// Notes let go while the pedal is down.
+    private var sustained: Set<UInt8> = []
 
     private init() {
         engine.mainMixerNode.outputVolume = 0.9
@@ -36,6 +48,9 @@ final class PianoSynth {
     func noteOn(_ note: UInt8) {
         loadIfNeeded()
         guard startEngine() else { return }
+        idleTimer?.invalidate()
+        // Striking a note the pedal is holding damps its earlier ring, so repeats don't pile up.
+        if sustained.remove(note) != nil { release(note) }
         idleTimer?.invalidate()
         if let sampler {
             sampler.startNote(note, withVelocity: 96, onChannel: 0)
@@ -61,8 +76,13 @@ final class PianoSynth {
         if !voice.isPlaying { voice.play() }
     }
 
-    /// Releases a note: it fades out quickly, like a key let up with the damper falling.
+    /// Lets a note go, or leaves it ringing while the sustain pedal is down.
     func noteOff(_ note: UInt8) {
+        if sustain { sustained.insert(note) } else { release(note) }
+    }
+
+    /// Releases a note: it fades out quickly, like a key let up with the damper falling.
+    private func release(_ note: UInt8) {
         if let sampler {
             sampler.stopNote(note, onChannel: 0)
             scheduleIdleStop()

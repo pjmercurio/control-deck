@@ -11,7 +11,7 @@ struct DrumSetContent: View {
 
     /// Keys along the bottom row, left to right under the kit, plus R for the open hi-hat (not shown).
     private static let keys: [(key: Character, piece: DrumSynth.Piece, x: CGFloat)] = [
-        ("f", .hiHat, 45), ("c", .snare, 68), ("v", .snare, 86), ("g", .highTom, 119), ("b", .kick, 151), ("y", .ride, 168),
+        ("f", .hiHat, 45), ("c", .snare, 68), ("v", .snare, 86), ("d", .splash, 102), ("g", .highTom, 119), ("b", .kick, 151), ("y", .ride, 168),
         ("h", .midTom, 184), ("n", .floorTom, 235), ("j", .crash, 262),
     ]
     private static let hiddenKeys: [Character: DrumSynth.Piece] = ["r": .openHiHat]

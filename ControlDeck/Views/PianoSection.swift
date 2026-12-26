@@ -3,7 +3,7 @@ import AppKit
 
 /// Piano section body: one octave, played by clicking or from the keyboard, laid out like
 /// Logic's Musical Typing: white keys on the middle row (A S D F G H J K), black keys on the row
-/// above (W E, T Y U). Z and X move down or up an octave.
+/// above (W E, T Y U). Z and X move down or up an octave. Holding Shift is the sustain pedal.
 struct PianoContent: View {
     /// Octave and held keys live in a model object: the keyboard monitor's closure keeps a copy
     /// of this view from when it was installed, and only a shared object stays current in it.
@@ -35,9 +35,15 @@ struct PianoContent: View {
                     .frame(minWidth: 64)
                 octaveButton("plus", "X", enabled: octave < Self.range.upperBound) { shiftOctave(1) }
             }
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) { pedalLabel }
             keyboard
         }
         .frame(maxWidth: .infinity)
+        // A key let go in another window isn't reported here, so lift everything when leaving.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            releaseAll()
+        }
         .onAppear(perform: startKeys)
         .onDisappear(perform: stopKeys)
     }
@@ -86,6 +92,18 @@ struct PianoContent: View {
         .help("Octave \(symbol == "minus" ? "down" : "up") (\(key))")
     }
 
+    /// Shows that Shift sustains, lit while the pedal is down.
+    private var pedalLabel: some View {
+        Text("⇧ Sustain")
+            .font(.system(size: 9.5, weight: .medium))
+            .foregroundStyle(state.sustain ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+            .padding(.horizontal, 6)
+            .frame(height: 16)
+            .background(RoundedRectangle(cornerRadius: 4)
+                .fill(state.sustain ? Color.accentColor : Color.primary.opacity(0.08)))
+            .help("Hold Shift to sustain notes")
+    }
+
     private func noteName(_ semitone: Int) -> String {
         Self.names[semitone] + String(octave + (semitone == 12 ? 1 : 0))
     }
@@ -104,6 +122,17 @@ struct PianoContent: View {
     private func up(_ semitone: Int) {
         guard state.pressed.remove(semitone) != nil else { return }
         PianoSynth.shared.noteOff(midi(semitone))
+    }
+
+    private func setSustain(_ on: Bool) {
+        guard state.sustain != on else { return }
+        state.sustain = on
+        PianoSynth.shared.sustain = on
+    }
+
+    private func releaseAll() {
+        for semitone in state.pressed { up(semitone) }
+        setSustain(false)
     }
 
     private func shiftOctave(_ by: Int) {
@@ -127,7 +156,13 @@ struct PianoContent: View {
         InstrumentKeys.appeared(.piano)
         preload()
         guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { event in
+            if event.type == .flagsChanged {
+                // Lifting Shift always lifts the pedal; pressing it only counts while playing here.
+                setSustain(event.modifierFlags.contains(.shift) && InstrumentKeys.owns(.piano)
+                           && !(event.window?.firstResponder is NSText))
+                return event
+            }
             guard InstrumentKeys.owns(.piano),
                   event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
                   !(event.window?.firstResponder is NSText),
@@ -148,7 +183,7 @@ struct PianoContent: View {
 
     private func stopKeys() {
         InstrumentKeys.disappeared(.piano)
-        for semitone in state.pressed { up(semitone) }
+        releaseAll()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
     }
@@ -160,6 +195,8 @@ private final class PianoState: ObservableObject {
     }
     /// Held keys, as semitones from the octave's C (0…12).
     @Published var pressed: Set<Int> = []
+    /// Sustain pedal (Shift) down.
+    @Published var sustain = false
 }
 
 /// One key: ivory or ebony, rounded at the front, with its letter near the bottom. A held key
